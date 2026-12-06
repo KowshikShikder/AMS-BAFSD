@@ -38,6 +38,7 @@ const COLUMN_MAP = {
   category: "category",
   remarks: "remarks",
   reference: "reference",
+  through: "through", fromthrough: "through",
   phone: "phone",
   status: "status",
   exammarks: "examMarks",

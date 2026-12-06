@@ -49,9 +49,12 @@ export async function GET(req) {
       { header: "Category", key: "category", width: 14 },
       { header: "Remarks", key: "remarks", width: 24 },
       { header: "Reference", key: "reference", width: 18 },
+      { header: "From / Through", key: "through", width: 18 },
       { header: "Status", key: "status", width: 14 },
       { header: "Exam Marks", key: "examMarks", width: 12 },
       { header: "Submitted At", key: "createdAt", width: 20 },
+      
+      
     ];
     sheet.getRow(1).font = { bold: true };
 
@@ -73,6 +76,7 @@ export async function GET(req) {
         category: it.category || "",
         remarks: it.remarks || "",
         reference: it.reference || "",
+        through: it.through || "", 
         status: STATUS_LABELS[it.status] || it.status,
         examMarks: it.examMarks ?? "",
         createdAt: new Date(it.createdAt).toLocaleString(),

@@ -322,6 +322,7 @@ export default function DashboardPage() {
                 <th>Class</th>
                 <th>Category</th>
                 <th>Reference</th>
+                <th>Through</th>
                 {marksView && <th>Marks</th>}
                 <th>Status</th>
                 <th>Submitted</th>
@@ -347,6 +348,8 @@ export default function DashboardPage() {
                   <td>{it.class || "—"}</td>
                   <td>{it.category || "—"}</td>
                   <td>{it.reference || "—"}</td>
+                  <td>{it.through || "—"}</td>
+                  {/* <td>{it.reference || "—"}</td>-এর নিচে <td>{it.through || "—"}</td> */}
                   {marksView && (
                     <td className="mono">{it.examMarks ?? "—"}</td>
                   )}

@@ -48,6 +48,8 @@ export async function POST(req) {
     }
 
     const auth = await getAuthFromRequest(req);
+
+    if (!auth) delete doc.through;
     if (auth) {
       doc.enteredBy = auth.sub;
       doc.enteredByName = auth.name;
@@ -126,6 +128,7 @@ export async function GET(req) {
         { name: rx },
         { appSl: rx },
         { reference: rx },
+         { through: rx },
         { studentId: rx },
         { phone: rx },
       ];

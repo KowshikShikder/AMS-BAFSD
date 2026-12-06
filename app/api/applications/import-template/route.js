@@ -52,6 +52,7 @@ export async function GET(req) {
       { header: "Category", key: "category", width: 14, list: CATEGORIES },
       { header: "Remarks", key: "remarks", width: 24 },
       { header: "Reference", key: "reference", width: 18 },
+      { header: "From / Through", key: "through", width: 18 },
       { header: "Phone", key: "phone", width: 15 },
       { header: "Status", key: "status", width: 16, list: Object.values(STATUS_LABELS) },
       { header: "Exam Marks", key: "examMarks", width: 12 },

@@ -26,6 +26,7 @@ const FIELD_LABELS = {
   category: "Category",
   remarks: "Remarks",
   reference: "Reference",
+  through: "From / Through",
 };
 
 // The primary fields, in the exact order/pairing requested:
