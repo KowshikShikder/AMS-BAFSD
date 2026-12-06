@@ -36,6 +36,7 @@ export async function GET(req) {
       { header: "Serial No", key: "appSl", width: 14 },
       { header: "Type", key: "type", width: 16 },
       { header: "Name", key: "name", width: 20 },
+      { header: "Mobile", key: "phone", width: 16 },
       { header: "Guardian Name", key: "guardianName", width: 20 },
       { header: "Class", key: "class", width: 10 },
       { header: "Group", key: "group", width: 14 },
@@ -63,6 +64,7 @@ export async function GET(req) {
         appSl: it.appSl,
         type: APPLICATION_TYPE_LABELS[it.type] || it.type,
         name: it.name || "",
+        phone: it.phone || "",
         guardianName: it.guardianName || "",
         class: it.class || "",
         group: it.group || "",
@@ -83,6 +85,7 @@ export async function GET(req) {
       });
     });
 
+    sheet.getColumn("phone").numFmt = "@"; // keep leading zero
     const buffer = await workbook.xlsx.writeBuffer();
 
     return new NextResponse(buffer, {

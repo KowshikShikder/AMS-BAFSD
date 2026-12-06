@@ -3,7 +3,7 @@ import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import ActivityLog from "@/models/ActivityLog";
 import { getAuthFromRequest } from "@/lib/auth";
-import { STATUS, canChangeStatus, canViewAll } from "@/lib/constants";
+import { STATUS, APPLICATION_TYPE_FIELDS, canChangeStatus, canViewAll } from "@/lib/constants";
 import { sendSMS, statusChangeMessage } from "@/lib/sms";
 
 // GET /api/applications/:id (PROTECTED)
@@ -79,5 +79,47 @@ export async function PATCH(req, { params }) {
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Failed to update status" }, { status: 500 });
+  }
+}
+
+// PUT /api/applications/:id  — edit any detail (same roles as status change)
+export async function PUT(req, { params }) {
+  try {
+    const auth = await getAuthFromRequest(req);
+    if (!auth) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    if (!canChangeStatus(auth.role)) {
+      return NextResponse.json({ error: "Your role cannot edit applications" }, { status: 403 });
+    }
+    const body = await req.json();
+    await dbConnect();
+    const application = await Application.findById(params.id);
+    if (!application) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    const allowed = [...(APPLICATION_TYPE_FIELDS[application.type] || []), "phone"];
+    const changed = {};
+    for (const f of allowed) {
+      if (body[f] === undefined) continue;
+      const v = String(body[f]).trim();
+      if ((application[f] || "") !== v) {
+        changed[f] = { from: application[f] || "", to: v };
+        application[f] = v || undefined;
+      }
+    }
+    if (Object.keys(changed).length === 0) {
+      return NextResponse.json({ application });
+    }
+    await application.save();
+    await ActivityLog.create({
+      user: auth.sub,
+      userName: auth.name,
+      action: "EDIT",
+      application: application._id,
+      appSl: application.appSl,
+      meta: changed,
+    });
+    return NextResponse.json({ application });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json({ error: "Failed to save changes" }, { status: 500 });
   }
 }

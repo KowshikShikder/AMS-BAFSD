@@ -4,6 +4,7 @@ import { useState } from "react";
 import StatusBadge from "./StatusBadge";
 import DocumentUpload from "./DocumentUpload";
 import SeatCapacityBox from "./SeatCapacityBox";
+import EditApplicationForm from "./EditApplicationForm";
 import {
   APPLICATION_TYPE_LABELS,
   APPLICATION_TYPE_FIELDS,
@@ -27,21 +28,41 @@ const FIELD_LABELS = {
   remarks: "Remarks",
   reference: "Reference",
   through: "From / Through",
+  tempId: "Temporary ID",
 };
 
-// The primary fields, in the exact order/pairing requested:
-// Name / Reference, Version / Shift, Class / Category — always shown even
-// when blank ("—"). Everything else (Guardian Name, Group, Student ID,
-// Subject, Requirement, Remarks, Mobile, Entered by) follows below, shown
-// only when present.
-const PRIMARY_FIELDS = ["name", "reference", "version", "shift", "class", "category"];
+// Top tiles (most important, always visible when the type has them)
+const KEY_TILES = ["version", "shift", "class", "category"];
 
-function Section({ children }) {
+// Detail rows below the tiles, in reading order.
+// "always" rows show "—" when empty; the rest appear only when filled.
+const DETAIL_ROWS = [
+  { key: "reference", always: true },
+  { key: "remarks", always: true },
+  { key: "guardianName" },
+  { key: "phone", label: "Mobile No." },
+  { key: "through" },
+  { key: "group" },
+  { key: "studentId" },
+  { key: "reqVersion" },
+  { key: "reqShift" },
+  { key: "subject" },
+  { key: "requirement" },
+  { key: "tempId" },
+];
+
+// Excel sometimes drops the leading 0 of a mobile number (1623038224)
+function showPhone(p) {
+  const s = String(p || "").trim();
+  return /^1\d{9}$/.test(s) ? `0${s}` : s;
+}
+
+function Card({ title, children }) {
   return (
-    <>
-      <hr style={{ border: "none", borderTop: "1px solid var(--color-rule)", margin: "18px 0" }} />
+    <section className="dm-card">
+      <h3>{title}</h3>
       {children}
-    </>
+    </section>
   );
 }
 
@@ -52,6 +73,7 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
   const [error, setError] = useState("");
   const [documents, setDocuments] = useState(application.documents || []);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [marks, setMarks] = useState(
     application.examMarks === null || application.examMarks === undefined
       ? ""
@@ -61,9 +83,14 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
   const [marksError, setMarksError] = useState("");
 
   const fields = APPLICATION_TYPE_FIELDS[application.type] || [];
-  const secondaryFields = fields.filter(
-    (f) => !PRIMARY_FIELDS.includes(f) && application[f]
+  const tiles = KEY_TILES.filter((f) => fields.includes(f));
+  const rows = DETAIL_ROWS.filter(
+    (r) => (r.always && fields.includes(r.key)) || application[r.key]
   );
+  const marksText =
+    application.examMarks === null || application.examMarks === undefined
+      ? "Not entered"
+      : application.examMarks;
 
   async function handleSaveStatus() {
     setSaving(true);
@@ -114,84 +141,81 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal modal--wide" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
-          <div>
-            <span className="eyebrow">
-              {APPLICATION_TYPE_LABELS[application.type]} · Serial {application.appSl}
-            </span>
-            <h2 style={{ fontSize: 20, marginTop: 2 }}>{application.name || application.subject || "—"}</h2>
-            <div className="text-muted" style={{ fontFamily: "var(--font-mono)", fontSize: 12.5, marginTop: 2 }}>
-              {application.appSl}
+      <div className="modal modal--wide dm" onClick={(e) => e.stopPropagation()}>
+        {/* 1. Header: who + serial + current status */}
+        <header className="dm-head">
+          <div style={{ minWidth: 0 }}>
+            <span className="eyebrow">{APPLICATION_TYPE_LABELS[application.type]}</span>
+            <h2 className="dm-name">{application.name || application.subject || "—"}</h2>
+            <div className="dm-serial">
+              Serial No <b>{application.appSl}</b>
             </div>
           </div>
-          <StatusBadge status={application.status} />
-        </div>
+          <div className="dm-head-side">
+            <StatusBadge status={application.status} />
+            {canEdit && !editing && (
+              <button className="btn btn-accent btn-sm" onClick={() => setEditing(true)}>
+                ✎ Edit Details
+              </button>
+            )}
+          </div>
+        </header>
 
-        <div style={{ display: "flex", gap: 8, margin: "14px 0" }}>
-          <button className="btn btn-ghost btn-sm" onClick={handleCopyLink}>
-            {copied ? "Link copied!" : "Copy tracking link"}
-          </button>
-          <a
-            className="btn btn-ghost btn-sm"
-            href={`/api/applications/${application._id}/pdf`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Download PDF
-          </a>
-        </div>
-
-        {/* Primary fields: Name / Reference, Version / Shift, Class / Category */}
-        <div className="detail-grid">
-          {PRIMARY_FIELDS.map((f) => (
-            <div key={f}>
-              <span className="text-muted">{FIELD_LABELS[f] || f}: </span>
+        {/* 2. Key facts as tiles: Version · Shift · Class · Category · Marks */}
+        <div className="dm-key">
+          {tiles.map((f) => (
+            <div className="dm-tile" key={f}>
+              <small>{FIELD_LABELS[f]}</small>
               <strong>{application[f] || "—"}</strong>
             </div>
           ))}
-          <div>
-            <span className="text-muted">Exam Marks: </span>
-            <strong>
-              {application.examMarks === null || application.examMarks === undefined
-                ? "Not entered"
-                : application.examMarks}
-            </strong>
+          <div className="dm-tile dm-tile--marks">
+            <small>Exam Marks</small>
+            <strong>{marksText}</strong>
           </div>
         </div>
 
-        {/* Any other applicable fields (Guardian Name, Group, Student ID, etc.) */}
-        {(secondaryFields.length > 0 || application.phone || application.enteredByName) && (
-          <div className="detail-grid" style={{ marginTop: -4 }}>
-            {secondaryFields.map((f) => (
-              <div key={f}>
-                <span className="text-muted">{FIELD_LABELS[f] || f}: </span>
-                <strong>{application[f]}</strong>
-              </div>
-            ))}
-            {application.phone && (
-              <div>
-                <span className="text-muted">Mobile: </span>
-                <strong>{application.phone}</strong>
-              </div>
-            )}
-            {application.enteredByName && (
-              <div>
-                <span className="text-muted">Entered by: </span>
-                <strong>{application.enteredByName}</strong>
-                {application.manualAppSl && <span className="text-muted"> (manual App Sl)</span>}
-              </div>
-            )}
-          </div>
+        {/* 3. Details (or the edit form) */}
+        {editing ? (
+          <EditApplicationForm
+            application={application}
+            onCancel={() => setEditing(false)}
+            onSaved={(a) => {
+              onUpdated(a);
+              setEditing(false);
+            }}
+          />
+        ) : (
+        <div className="dm-info">
+          {rows.map((r) => (
+            <div className="dm-row" key={r.key}>
+              <span>{r.label || FIELD_LABELS[r.key]}</span>
+              <b>
+                {(r.key === "phone" ? showPhone(application.phone) : application[r.key]) || "—"}
+              </b>
+            </div>
+          ))}
+          {application.enteredByName && (
+            <div className="dm-row">
+              <span>Entered by</span>
+              <b>
+                {application.enteredByName}
+                {application.manualAppSl && (
+                  <span className="text-muted" style={{ fontWeight: 400 }}> (manual serial)</span>
+                )}
+              </b>
+            </div>
+          )}
+        </div>
         )}
 
         {application.version && application.class && (
           <SeatCapacityBox version={application.version} studentClass={application.class} />
         )}
 
+        {/* 4. Actions & history */}
         {canEdit && (
-          <Section>
-            <h3 style={{ fontSize: 15, marginBottom: 10 }}>Update Status</h3>
+          <Card title="Update Status">
             {error && (
               <div className="alert alert-error" style={{ marginBottom: 12 }}>
                 {error}
@@ -221,11 +245,10 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
             <button className="btn btn-accent" onClick={handleSaveStatus} disabled={saving}>
               {saving ? "Saving…" : "Save Status"}
             </button>
-          </Section>
+          </Card>
         )}
 
-        <Section>
-          <h3 style={{ fontSize: 15, marginBottom: 10 }}>Status Timeline</h3>
+        <Card title="Status Timeline">
           <div className="timeline">
             {[...(application.statusHistory || [])].reverse().map((h, idx) => (
               <div className="timeline-item" key={idx}>
@@ -240,26 +263,24 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
               </div>
             ))}
           </div>
-        </Section>
+        </Card>
 
-        <Section>
-          <h3 style={{ fontSize: 15, marginBottom: 10 }}>Documents</h3>
+        <Card title="Documents">
           <DocumentUpload
             applicationId={application._id}
             documents={documents}
             onChange={setDocuments}
           />
-        </Section>
+        </Card>
 
         {canEdit && (
-          <Section>
-            <h3 style={{ fontSize: 15, marginBottom: 10 }}>Update Exam Marks</h3>
+          <Card title="Update Exam Marks">
             {marksError && (
               <div className="alert alert-error" style={{ marginBottom: 12 }}>
                 {marksError}
               </div>
             )}
-            <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
               <div className="field" style={{ maxWidth: 160 }}>
                 <label htmlFor="examMarks">Marks</label>
                 <input
@@ -275,14 +296,28 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
                 {savingMarks ? "Saving…" : "Save Marks"}
               </button>
             </div>
-          </Section>
+          </Card>
         )}
 
-        <div style={{ marginTop: 20, textAlign: "right" }}>
-          <button className="btn btn-ghost" onClick={onClose}>
+        {/* 5. Footer (always visible at the bottom): copy link · PDF · close */}
+        <footer className="dm-foot">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btn-ghost btn-sm" onClick={handleCopyLink}>
+              {copied ? "✓ Link copied" : "Copy tracking link"}
+            </button>
+            <a
+              className="btn btn-ghost btn-sm"
+              href={`/api/applications/${application._id}/pdf`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download PDF
+            </a>
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>
             Close
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );
