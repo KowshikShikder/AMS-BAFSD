@@ -49,6 +49,19 @@ export async function POST(req) {
 
     const auth = await getAuthFromRequest(req);
 
+    if (!auth) delete doc.tempId;
+    if (doc.tempId) {
+      const dup = await Application.findOne({ tempId: doc.tempId }).select("appSl").lean();
+      if (dup) {
+        return NextResponse.json(
+          { error: `This Temporary ID is already entered (Serial ${dup.appSl})` },
+          { status: 409 }
+        );
+      }
+    }
+
+
+
     if (!auth) delete doc.through;
     if (auth) {
       doc.enteredBy = auth.sub;

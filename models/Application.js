@@ -58,6 +58,7 @@ const ApplicationSchema = new mongoose.Schema(
     category: { type: String, trim: true },
     remarks: { type: String, trim: true },
     reference: { type: String, trim: true },
+    tempId: { type: String, trim: true, index: true },
     through: { type: String, trim: true }, // From / Through
 
     // Applicant contact (used for public tracking + SMS notifications)

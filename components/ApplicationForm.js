@@ -56,14 +56,40 @@ export default function ApplicationForm({ isStaffEntry = false }) {
   const [docType, setDocType] = useState(DOCUMENT_TYPES[0]);
   const [docBusy, setDocBusy] = useState("");
   const [docError, setDocError] = useState("");
+    const [tempId, setTempId] = useState("");
+  const [lookupMsg, setLookupMsg] = useState("");
 
-    const fields = APPLICATION_TYPE_FIELDS[type].filter(
-    (f) => f !== "through" || isStaffEntry
+  const fields = APPLICATION_TYPE_FIELDS[type].filter(
+    (f) => f !== "tempId" && (f !== "through" || isStaffEntry)
   );
 
   function updateField(key, val) {
     setValues((prev) => ({ ...prev, [key]: val }));
   }
+
+  async function fetchCandidate() {
+    setLookupMsg("");
+    const id = tempId.trim();
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/candidates/${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Not found");
+      const c = data.candidate;
+      setType(APPLICATION_TYPES.ADMISSION);
+      setValues((prev) => ({
+        ...prev,
+        version: c.version, shift: c.shift, class: c.class,
+        name: c.name, guardianName: c.guardianName, category: c.category,
+      }));
+      setPhone(c.phone || "");
+      setLookupMsg("Data loaded — please check and submit.");
+    } catch (err) {
+      setLookupMsg(err.message);
+    }
+  }
+
+
 
   function switchType(next) {
     setType(next);
@@ -101,11 +127,21 @@ export default function ApplicationForm({ isStaffEntry = false }) {
       if (isStaffEntry && manualAppSl.trim()) {
         payload.appSl = manualAppSl.trim();
       }
+
+      // New Added
+      // New Added
+      if (isStaffEntry && tempId.trim()) payload.tempId = tempId.trim();
+      // New Added
+      // New Added
+      
+      
       const res = await fetch("/api/applications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+
+
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Submission failed");
@@ -279,7 +315,7 @@ export default function ApplicationForm({ isStaffEntry = false }) {
             />
           </div>
 
-          {isStaffEntry && (
+          {/* {isStaffEntry && (
             <div className="field">
               <label htmlFor="manualAppSl">Manual App Sl (optional)</label>
               <input
@@ -291,7 +327,19 @@ export default function ApplicationForm({ isStaffEntry = false }) {
                 style={{ fontFamily: "var(--font-mono)" }}
               />
             </div>
-          )}
+          )} */}
+
+        {isStaffEntry && (
+          <div className="field" style={{ marginBottom: 16 }}>
+            <label htmlFor="tempId">Temporary ID (optional — auto-fills the form)</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input id="tempId" value={tempId} onChange={(e) => setTempId(e.target.value)}
+                placeholder="e.g. 21887" />
+              <button type="button" className="btn" onClick={fetchCandidate}>Fetch</button>
+            </div>
+            {lookupMsg && <small className="text-muted">{lookupMsg}</small>}
+          </div>
+        )}
         </div>
 
         {isStaffEntry && (
