@@ -66,7 +66,7 @@ function Card({ title, children }) {
   );
 }
 
-export default function ApplicationDetailModal({ application, canEdit, onClose, onUpdated }) {
+export default function ApplicationDetailModal({ application, canEdit, canEditDetails = canEdit, onClose, onUpdated }) {
   const [status, setStatus] = useState(application.status);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -153,7 +153,7 @@ export default function ApplicationDetailModal({ application, canEdit, onClose, 
           </div>
           <div className="dm-head-side">
             <StatusBadge status={application.status} />
-            {canEdit && !editing && (
+            {canEditDetails && !editing && (
               <button className="btn btn-accent btn-sm" onClick={() => setEditing(true)}>
                 ✎ Edit Details
               </button>
