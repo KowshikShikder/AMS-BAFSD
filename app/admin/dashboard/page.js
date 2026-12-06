@@ -49,6 +49,13 @@ export default function DashboardPage() {
       .then((data) => setUser(data.user));
   }, []);
 
+
+
+    const canEditDetails = user
+    ? ["super_admin", "admin_principal", "admin_office", "entry"].includes(user.role)
+    : false;
+
+
   const canChangeStatus = user
     ? ["super_admin", "admin_principal", "admin_office"].includes(user.role)
     : false;
@@ -408,6 +415,7 @@ export default function DashboardPage() {
         <ApplicationDetailModal
           application={selectedApp}
           canEdit={canChangeStatus}
+                    canEditDetails={canEditDetails}
           onClose={closeDetail}
           onUpdated={handleUpdated}
         />

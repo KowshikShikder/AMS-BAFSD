@@ -571,7 +571,7 @@ button {
   border-radius: var(--radius-md);
   padding: 26px;
   width: 100%;
-  max-width: 420px;
+  max-width: 820px;
   box-shadow: 0 20px 60px -20px rgba(22, 35, 63, 0.5);
 }
 

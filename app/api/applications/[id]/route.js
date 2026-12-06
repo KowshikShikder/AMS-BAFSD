@@ -3,9 +3,9 @@ import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import ActivityLog from "@/models/ActivityLog";
 import { getAuthFromRequest } from "@/lib/auth";
-import { STATUS, APPLICATION_TYPE_FIELDS, canChangeStatus, canViewAll } from "@/lib/constants";
+// import { STATUS, APPLICATION_TYPE_FIELDS, canChangeStatus, canViewAll } from "@/lib/constants";
 import { sendSMS, statusChangeMessage } from "@/lib/sms";
-
+import { STATUS, APPLICATION_TYPE_FIELDS, ROLES, canChangeStatus, canEditDetails, canViewAll } from "@/lib/constants";
 // GET /api/applications/:id (PROTECTED)
 export async function GET(req, { params }) {
   try {
@@ -87,14 +87,19 @@ export async function PUT(req, { params }) {
   try {
     const auth = await getAuthFromRequest(req);
     if (!auth) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-    if (!canChangeStatus(auth.role)) {
+    if (!canEditDetails(auth.role)) {
       return NextResponse.json({ error: "Your role cannot edit applications" }, { status: 403 });
     }
     const body = await req.json();
     await dbConnect();
     const application = await Application.findById(params.id);
     if (!application) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (auth.role === ROLES.ENTRY && String(application.enteredBy) !== auth.sub) {
+      return NextResponse.json({ error: "You can edit only your own entries" }, { status: 403 });
+    }
 
+
+    
     const allowed = [...(APPLICATION_TYPE_FIELDS[application.type] || []), "phone"];
     const changed = {};
     for (const f of allowed) {
