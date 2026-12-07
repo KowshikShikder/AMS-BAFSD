@@ -29,7 +29,7 @@ const FIELD_META = {
   category: { label: "Category", options: CATEGORIES },
   remarks: { label: "Remarks", placeholder: "Any additional note", area: true },
   reference: { label: "Reference", placeholder: "Referred by (optional)" },
-  through: { label: "From / Through", placeholder: "Who submitted it to you (optional)" },
+    through: { label: "From / Through", placeholder: "Who submitted it to you (optional)" },
 };
 
 function isGroupEligible(classValue) {
