@@ -55,6 +55,12 @@ export async function POST(req) {
       }
     }
 
+    // Temporary ID is accepted for EVERY application type (it used to be read
+    // only for Admission, so it was silently dropped on other types).
+    if (body.tempId !== undefined && String(body.tempId).trim()) {
+      doc.tempId = String(body.tempId).trim();
+    }
+
     if (!doc.name && type !== APPLICATION_TYPES.MISCELLANEOUS) {
       return NextResponse.json(
         { error: "Name is required" },
@@ -146,7 +152,7 @@ export async function POST(req) {
     await logAudit({
       application,
       action: "CREATE",
-      changes: createdChanges(application, ["appSl", ...allowedFields, "phone"]),
+      changes: createdChanges(application, ["appSl", ...new Set([...allowedFields, "tempId"]), "phone"]),
       auth,
     });
 

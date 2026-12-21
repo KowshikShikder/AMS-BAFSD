@@ -20,7 +20,7 @@ const OPTIONS = {
 };
 
 export default function EditApplicationForm({ application, onSaved, onCancel }) {
-  const fields = [...(APPLICATION_TYPE_FIELDS[application.type] || []), "phone"];
+  const fields = [...new Set([...(APPLICATION_TYPE_FIELDS[application.type] || []), "tempId", "phone"])];
   const [vals, setVals] = useState(() =>
     Object.fromEntries(fields.map((f) => [f, application[f] || ""]))
   );

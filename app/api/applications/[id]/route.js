@@ -110,7 +110,7 @@ export async function PUT(req, { params }) {
       return NextResponse.json({ error: "You can edit only your own entries" }, { status: 403 });
     }
 
-    const allowed = [...(APPLICATION_TYPE_FIELDS[application.type] || []), "phone"];
+    const allowed = [...new Set([...(APPLICATION_TYPE_FIELDS[application.type] || []), "tempId", "phone"])];
     const changed = {};
     for (const f of allowed) {
       if (body[f] === undefined) continue;
