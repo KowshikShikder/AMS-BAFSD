@@ -3,8 +3,11 @@ import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import { toPublicStatus, PUBLIC_VISIBLE_STATUSES } from "@/lib/constants";
 
+import { normalizeMobile } from "@/lib/textUtils";
+
+// +880 / 880 / 0 prefixes and Bangla digits all compare equal
 function normalizePhone(p) {
-  return String(p || "").replace(/\D/g, "");
+  return normalizeMobile(p).key;
 }
 
 // GET /api/track/:serial?phone=...  (PUBLIC)

@@ -14,6 +14,10 @@ import {
   DOCUMENT_TYPES,
 } from "@/lib/constants";
 import { prepareDocuments } from "@/lib/clientFiles";
+import { normalizeMobile } from "@/lib/textUtils";
+import { normalizeClass } from "@/lib/classUtils";
+import MobileInput from "@/components/MobileInput";
+import DuplicateWarning from "@/components/DuplicateWarning";
 
 const FIELD_META = {
   version: { label: "Version", options: VERSIONS },
@@ -29,7 +33,7 @@ const FIELD_META = {
   category: { label: "Category", options: CATEGORIES },
   remarks: { label: "Remarks", placeholder: "Any additional note", area: true },
   reference: { label: "Reference", placeholder: "Referred by (optional)" },
-    through: { label: "From / Through", placeholder: "Who submitted it to you (optional)" },
+  through: { label: "From / Through", placeholder: "Who submitted it to you (optional)" },
 };
 
 function isGroupEligible(classValue) {
@@ -56,15 +60,50 @@ export default function ApplicationForm({ isStaffEntry = false }) {
   const [docType, setDocType] = useState(DOCUMENT_TYPES[0]);
   const [docBusy, setDocBusy] = useState("");
   const [docError, setDocError] = useState("");
-    const [tempId, setTempId] = useState("");
+  const [tempId, setTempId] = useState("");
   const [lookupMsg, setLookupMsg] = useState("");
+  const [classMissing, setClassMissing] = useState(""); // fetched record had no usable class
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [phoneConfirm, setPhoneConfirm] = useState(false); // asking "save with this number anyway?"
+  const [dupInfo, setDupInfo] = useState(null); // { duplicates, canOverride }
 
   const fields = APPLICATION_TYPE_FIELDS[type].filter(
     (f) => f !== "tempId" && (f !== "through" || isStaffEntry)
   );
 
   function updateField(key, val) {
+    if (key === "class") setClassMissing("");
+    if (dupInfo) setDupInfo(null);
     setValues((prev) => ({ ...prev, [key]: val }));
+  }
+
+  function switchType(next) {
+    setType(next);
+    setValues({});
+    setResult(null);
+    setError("");
+    setDupInfo(null);
+    setPhoneConfirm(false);
+    setClassMissing("");
+  }
+
+  // Live duplicate check when leaving the mobile field (staff only)
+  async function checkLiveDuplicate() {
+    setPhoneTouched(true);
+    if (!isStaffEntry) return;
+    const m = normalizeMobile(phone);
+    if (!m.value || !values.name || !values.class) return;
+    try {
+      const res = await fetch("/api/applications/check-duplicate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, name: values.name, class: values.class, phone }),
+      });
+      const data = await res.json();
+      setDupInfo(res.ok && data.duplicates?.length ? { duplicates: data.duplicates, live: true } : null);
+    } catch {
+      /* a failed live check must never block typing */
+    }
   }
 
   async function fetchCandidate() {
@@ -76,26 +115,27 @@ export default function ApplicationForm({ isStaffEntry = false }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Not found");
       const c = data.candidate;
+      // The class may come back as "kG", "Class 6", 6 ... — normalise it, and
+      // if it still cannot be matched show a clear state + manual select.
+      const cls = normalizeClass(c.class) || normalizeClass(data.rawClass);
+      setClassMissing(cls ? "" : data.rawClass ? `"${data.rawClass}"` : "(empty)");
       setType(APPLICATION_TYPES.ADMISSION);
       setValues((prev) => ({
         ...prev,
-        version: c.version, shift: c.shift, class: c.class,
-        name: c.name, guardianName: c.guardianName, category: c.category,
+        version: c.version,
+        shift: c.shift,
+        class: cls,
+        name: c.name,
+        guardianName: c.guardianName,
+        category: c.category,
       }));
       setPhone(c.phone || "");
+      setPhoneTouched(!!c.phone);
+      setDupInfo(null);
       setLookupMsg("Data loaded — please check and submit.");
     } catch (err) {
       setLookupMsg(err.message);
     }
-  }
-
-
-
-  function switchType(next) {
-    setType(next);
-    setValues({});
-    setResult(null);
-    setError("");
   }
 
   async function handleDocPick(e) {
@@ -117,33 +157,41 @@ export default function ApplicationForm({ isStaffEntry = false }) {
     }
   }
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault();
+    setError("");
+    setPhoneTouched(true);
+    const m = normalizeMobile(phone);
+    // Invalid mobile = warning, not a block: ask once more before saving
+    if (!m.empty && !m.valid && !phoneConfirm) {
+      setPhoneConfirm(true);
+      return;
+    }
+    doSubmit(false);
+  }
+
+  async function doSubmit(confirmDuplicate) {
     setError("");
     setResult(null);
     setSubmitting(true);
     try {
       const payload = { type, phone, ...values };
+      if (confirmDuplicate) payload.confirmDuplicate = true;
+      if (isStaffEntry && tempId.trim()) payload.tempId = tempId.trim();
       if (isStaffEntry && manualAppSl.trim()) {
         payload.appSl = manualAppSl.trim();
       }
-
-      // New Added
-      // New Added
-      if (isStaffEntry && tempId.trim()) payload.tempId = tempId.trim();
-      // New Added
-      // New Added
-      
-      
       const res = await fetch("/api/applications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-
-
       const data = await res.json();
       if (!res.ok) {
+        if (data.duplicate && isStaffEntry && data.duplicates) {
+          setDupInfo({ duplicates: data.duplicates }); // warn BEFORE anything is saved
+          return;
+        }
         throw new Error(data.error || "Submission failed");
       }
       let docFailures = 0;
@@ -169,6 +217,11 @@ export default function ApplicationForm({ isStaffEntry = false }) {
       setValues({});
       setPhone("");
       setManualAppSl("");
+      setTempId("");
+      setClassMissing("");
+      setPhoneTouched(false);
+      setPhoneConfirm(false);
+      setDupInfo(null);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -244,6 +297,24 @@ export default function ApplicationForm({ isStaffEntry = false }) {
           </div>
         )}
 
+        {isStaffEntry && (
+          <div className="field" style={{ marginBottom: 16 }}>
+            <label htmlFor="tempId">Temporary ID (optional — auto-fills the form)</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="tempId"
+                value={tempId}
+                onChange={(e) => setTempId(e.target.value)}
+                placeholder="e.g. 21887"
+              />
+              <button type="button" className="btn btn-ghost" onClick={fetchCandidate}>
+                Fetch
+              </button>
+            </div>
+            {lookupMsg && <small className="text-muted">{lookupMsg}</small>}
+          </div>
+        )}
+
         <div className="field-grid">
           {fields
             .filter((key) => key !== "group")
@@ -264,6 +335,7 @@ export default function ApplicationForm({ isStaffEntry = false }) {
                       id={key}
                       value={values[key] || ""}
                       onChange={(e) => updateField(key, e.target.value)}
+                      className={key === "class" && classMissing ? "input-error" : ""}
                     >
                       <option value="">Select {meta.label.toLowerCase()}</option>
                       {meta.options.map((opt) => (
@@ -281,6 +353,11 @@ export default function ApplicationForm({ isStaffEntry = false }) {
                       onChange={(e) => updateField(key, e.target.value)}
                       required={key === "name"}
                     />
+                  )}
+                  {key === "class" && classMissing && (
+                    <small className="field-warn">
+                      ⚠ Class not found in the source data ({classMissing}) — please select it manually.
+                    </small>
                   )}
                 </div>
               );
@@ -304,18 +381,18 @@ export default function ApplicationForm({ isStaffEntry = false }) {
             </div>
           )}
 
-          <div className="field">
-            <label htmlFor="phone">Mobile Number</label>
-            <input
-              id="phone"
-              type="tel"
-              placeholder="01XXXXXXXXX"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </div>
+          <MobileInput
+            value={phone}
+            onChange={(v) => {
+              setPhone(v);
+              setPhoneConfirm(false);
+              if (dupInfo) setDupInfo(null);
+            }}
+            onBlur={checkLiveDuplicate}
+            touched={phoneTouched}
+          />
 
-          {/* {isStaffEntry && (
+          {isStaffEntry && (
             <div className="field">
               <label htmlFor="manualAppSl">Manual App Sl (optional)</label>
               <input
@@ -327,19 +404,7 @@ export default function ApplicationForm({ isStaffEntry = false }) {
                 style={{ fontFamily: "var(--font-mono)" }}
               />
             </div>
-          )} */}
-
-        {isStaffEntry && (
-          <div className="field" style={{ marginBottom: 16 }}>
-            <label htmlFor="tempId">Temporary ID (optional — auto-fills the form)</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input id="tempId" value={tempId} onChange={(e) => setTempId(e.target.value)}
-                placeholder="e.g. 21887" />
-              <button type="button" className="btn" onClick={fetchCandidate}>Fetch</button>
-            </div>
-            {lookupMsg && <small className="text-muted">{lookupMsg}</small>}
-          </div>
-        )}
+          )}
         </div>
 
         {isStaffEntry && (
@@ -398,6 +463,36 @@ export default function ApplicationForm({ isStaffEntry = false }) {
               </div>
             </div>
             {docBusy && <p className="text-muted" style={{ fontSize: 12.5, marginTop: 6 }}>{docBusy}</p>}
+          </div>
+        )}
+
+        {dupInfo && (
+          <DuplicateWarning
+            duplicates={dupInfo.duplicates}
+            saving={submitting}
+            onCancel={() => setDupInfo(null)}
+            onSaveAnyway={dupInfo.live ? undefined : () => doSubmit(true)}
+          />
+        )}
+        {phoneConfirm && (
+          <div className="dup-box" role="alert">
+            <strong>⚠ {normalizeMobile(phone).reason}</strong>
+            <div className="dup-actions">
+              <button type="button" className="btn btn-primary" onClick={() => setPhoneConfirm(false)}>
+                Fix the number
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={submitting}
+                onClick={() => {
+                  setPhoneConfirm(false);
+                  doSubmit(false);
+                }}
+              >
+                Save with this number anyway
+              </button>
+            </div>
           </div>
         )}
 

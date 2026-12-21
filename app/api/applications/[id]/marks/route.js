@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import { getAuthFromRequest } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { canChangeStatus } from "@/lib/constants";
 
 // PATCH /api/applications/:id/marks (PROTECTED — same roles allowed to change status)
@@ -33,12 +34,23 @@ export async function PATCH(req, { params }) {
         examMarksUpdatedByName: auth.name,
         examMarksUpdatedAt: new Date(),
       },
-      { new: true }
+      { new: false } // returns the record as it was, so the old marks can be logged
     );
     if (!application) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
+    const before = application.examMarks ?? null;
+    if (String(before ?? "") !== String(marks ?? "")) {
+      await logAudit({
+        application,
+        action: "MARKS",
+        changes: [{ field: "examMarks", from: before ?? "", to: marks ?? "" }],
+        auth,
+      });
+    }
+    application.examMarks = marks; // respond with the updated values
+    application.examMarksUpdatedByName = auth.name;
     return NextResponse.json({ application });
   } catch (err) {
     console.error(err);

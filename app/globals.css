@@ -571,7 +571,7 @@ button {
   border-radius: var(--radius-md);
   padding: 26px;
   width: 100%;
-  max-width: 820px;
+  max-width: 420px;
   box-shadow: 0 20px 60px -20px rgba(22, 35, 63, 0.5);
 }
 
@@ -622,9 +622,6 @@ button.stat-card--click.active {
 
 .entry-docs { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--color-rule, #e5e0d2); }
 
-
-
-/* ---------- Application detail popup (redesigned) ---------- */
 /* ---------- Application detail popup (redesigned) ---------- */
 .dm-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
@@ -673,3 +670,17 @@ button.stat-card--click.active {
 }
 
 .dm-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex-shrink: 0; }
+
+/* ---- search highlight, mobile validation, duplicates, history ---- */
+mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
+input.input-error, select.input-error { border-color: #dc2626 !important; background: #fef2f2; }
+.field-warn { color: #b91c1c; font-size: 12.5px; display: block; margin-top: 4px; }
+.tag-warn { display: inline-block; margin-left: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; color: #92400e; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 999px; white-space: nowrap; }
+.dup-box { margin-top: 16px; padding: 14px 16px; border: 1px solid #f59e0b; background: #fffbeb; border-radius: 8px; }
+.dup-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px dashed #e5e7eb; }
+.dup-group { border: 1px solid #e5e7eb; border-radius: 8px; padding: 4px 12px; margin-top: 10px; }
+.dup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.btn-danger { background: #b91c1c; color: #fff; border: 1px solid #b91c1c; }
+.history-list { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+.history-list li { padding: 7px 0; border-bottom: 1px solid #eee; line-height: 1.45; word-break: break-word; }
+@media (max-width: 640px) { .dup-row { flex-direction: column; align-items: flex-start; } }

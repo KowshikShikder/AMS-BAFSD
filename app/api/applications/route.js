@@ -11,6 +11,21 @@ import {
   VERSIONS,
   CLASSES,
 } from "@/lib/constants";
+import { normalizeMobile } from "@/lib/textUtils";
+import { buildEntry, parseQuery, scoreEntry } from "@/lib/search";
+import { findDuplicates } from "@/lib/duplicates";
+import { logAudit, createdChanges } from "@/lib/audit";
+
+// A valid BD mobile (also accepts the +880 / 880 forms on old, un-normalised data)
+const PHONE_OK_REGEX = "^(\\+?88)?01[3-9][0-9]{8}$";
+// "Invalid mobile": the saved flag when present, otherwise judged from the raw number
+const INVALID_PHONE_EXPR = {
+  $cond: [
+    { $eq: [{ $type: "$phoneInvalid" }, "bool"] },
+    "$phoneInvalid",
+    { $not: [{ $regexMatch: { input: { $ifNull: ["$phone", ""] }, regex: PHONE_OK_REGEX } }] },
+  ],
+};
 
 function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -48,21 +63,6 @@ export async function POST(req) {
     }
 
     const auth = await getAuthFromRequest(req);
-
-    if (!auth) delete doc.tempId;
-    if (doc.tempId) {
-      const dup = await Application.findOne({ tempId: doc.tempId }).select("appSl").lean();
-      if (dup) {
-        return NextResponse.json(
-          { error: `This Temporary ID is already entered (Serial ${dup.appSl})` },
-          { status: 409 }
-        );
-      }
-    }
-
-
-
-    if (!auth) delete doc.through;
     if (auth) {
       doc.enteredBy = auth.sub;
       doc.enteredByName = auth.name;
@@ -72,7 +72,65 @@ export async function POST(req) {
       }
     }
 
+    if (!auth) {
+      delete doc.through;
+      delete doc.tempId;
+    }
+
+    // Store the mobile in its normalised form (+880 / 880 / Bangla digits -> 01XXXXXXXXX).
+    // An invalid number is still saved (the form already warned and asked to confirm).
+    const mobile = normalizeMobile(phone);
+    if (!mobile.empty) doc.phone = mobile.value;
+
     await dbConnect();
+
+    // Duplicate guard: same type + Name (typo tolerant) + Class + Mobile.
+    // Staff may override after a second confirmation (confirmDuplicate: true).
+    // Public applicants get a generic message — never another person's details.
+    if (!(auth && body.confirmDuplicate === true)) {
+      const dups = await findDuplicates({ type, name: doc.name, cls: doc.class, phone: doc.phone });
+      if (dups.length) {
+        if (!auth) {
+          return NextResponse.json(
+            {
+              error:
+                "An application with these details has already been submitted. Please contact the college office if you need help.",
+              duplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        return NextResponse.json(
+          {
+            error: "A matching application already exists.",
+            duplicate: true,
+            duplicates: dups.map((d) =>
+              canViewAll(auth.role) || String(d.enteredBy) === auth.sub
+                ? {
+                    _id: String(d._id),
+                    name: d.name,
+                    class: d.class,
+                    phone: d.phone,
+                    appSl: d.appSl,
+                    createdAt: d.createdAt,
+                  }
+                : { restricted: true, createdAt: d.createdAt } // entered by someone else
+            ),
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (doc.tempId) {
+      const dup = await Application.findOne({ tempId: doc.tempId }).select("appSl").lean();
+      if (dup) {
+        return NextResponse.json(
+          { error: `This Temporary ID is already entered (Serial ${dup.appSl})` },
+          { status: 409 }
+        );
+      }
+    }
 
     if (doc.appSl) {
       const existing = await Application.findOne({ appSl: doc.appSl }).lean();
@@ -85,6 +143,12 @@ export async function POST(req) {
     }
 
     const application = await Application.create(doc);
+    await logAudit({
+      application,
+      action: "CREATE",
+      changes: createdChanges(application, ["appSl", ...allowedFields, "phone"]),
+      auth,
+    });
 
     return NextResponse.json(
       {
@@ -119,7 +183,9 @@ export async function GET(req) {
     const shift = searchParams.get("shift");
     const cls = searchParams.get("class");
     const phone = searchParams.get("phone");
-    const q = searchParams.get("q");
+    const q = searchParams.get("q"); // universal fuzzy search
+    const serial = (searchParams.get("serial") || "").trim(); // exact Tracking ID / Temporary ID
+    const invalidPhone = searchParams.get("invalidPhone") === "1";
     const sort = searchParams.get("sort"); // "marks" to sort by exam marks
     const order = searchParams.get("order") === "asc" ? 1 : -1;
     const page = Math.max(parseInt(searchParams.get("page") || "1", 10), 1);
@@ -135,23 +201,39 @@ export async function GET(req) {
     if (shift) filter.shift = shift;
     if (cls) filter.class = cls;
     if (phone) filter.phone = { $regex: escapeRegex(phone.replace(/\D/g, "")), $options: "i" };
-    if (q) {
-      const rx = { $regex: escapeRegex(q), $options: "i" };
-      filter.$or = [
-        { name: rx },
-        { appSl: rx },
-        { reference: rx },
-         { through: rx },
-        { studentId: rx },
-        { phone: rx },
-      ];
+    const and = [];
+    if (serial) {
+      const exact = new RegExp(`^${escapeRegex(serial)}$`, "i");
+      and.push({ $or: [{ appSl: exact }, { tempId: exact }] });
     }
+    if (invalidPhone) and.push({ $expr: INVALID_PHONE_EXPR });
+    if (and.length) filter.$and = and;
 
     // Entry role only ever sees applications they personally submitted.
     // (ObjectId cast is required because the status breakdown below uses
     // aggregate(), which — unlike find() — does not cast strings.)
     if (!canViewAll(auth.role)) {
       filter.enteredBy = new mongoose.Types.ObjectId(auth.sub);
+    }
+
+    // Universal fuzzy search: rank every candidate in memory (Mongo cannot do
+    // typo-tolerant matching), then page through the ranked ids.
+    let rankIds = null;
+    if (q && q.trim()) {
+      const qi = parseQuery(q);
+      const pool = await Application.find(filter)
+        .select(
+          "name guardianName reference through remarks subject requirement phone class version shift category appSl tempId studentId nameKey guardianKey createdAt"
+        )
+        .lean();
+      const scored = [];
+      for (const d of pool) {
+        const s = scoreEntry(buildEntry(d), qi);
+        if (s > 0) scored.push({ id: d._id, s, t: new Date(d.createdAt).getTime() });
+      }
+      scored.sort((a, b) => b.s - a.s || a.t - b.t);
+      rankIds = scored.slice(0, 2000).map((x) => x.id);
+      filter._id = { $in: rankIds };
     }
 
     // Default list order ("serially"):
@@ -170,7 +252,9 @@ export async function GET(req) {
     const sortSpec =
       sort === "marks"
         ? { examMarks: order, _vRank: 1, _cRank: 1, createdAt: 1 }
-        : { _vRank: 1, _cRank: 1, _bucket: 1, createdAt: 1, appSl: 1 };
+        : rankIds
+          ? { _rank: 1 } // closest match first
+          : { _vRank: 1, _cRank: 1, _bucket: 1, createdAt: 1, appSl: 1 };
 
     // Status breakdown across the FULL filtered set (not just the current
     // page) — this is what the dashboard's status count cards should show.
@@ -182,6 +266,8 @@ export async function GET(req) {
         { $match: filter },
         {
           $addFields: {
+            ...(rankIds ? { _rank: { $indexOfArray: [rankIds, "$_id"] } } : {}),
+            phoneBad: INVALID_PHONE_EXPR,
             _vRank: rank(VERSIONS, "$version"),
             _cRank: rank(CLASSES, "$class"),
             _bucket: {
@@ -201,6 +287,7 @@ export async function GET(req) {
             _vRank: 0,
             _cRank: 0,
             _bucket: 0,
+            _rank: 0,
             "documents.dataBase64": 0,
           },
         },

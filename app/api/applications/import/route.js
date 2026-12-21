@@ -3,6 +3,8 @@ import ExcelJS from "exceljs";
 import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import { getAuthFromRequest } from "@/lib/auth";
+import { logAudit, diffFields, createdChanges } from "@/lib/audit";
+import { normalizeMobile } from "@/lib/textUtils";
 import {
   APPLICATION_TYPES,
   APPLICATION_TYPE_FIELDS,
@@ -147,11 +149,14 @@ export async function POST(req) {
 
         if (existing) {
           try {
+            const logFields = [...(APPLICATION_TYPE_FIELDS[existing.type] || []), "phone", "examMarks", "status"];
+            const beforeSnap = {};
+            logFields.forEach((f) => (beforeSnap[f] = existing[f]));
             const allowedFields = APPLICATION_TYPE_FIELDS[existing.type] || [];
             for (const field of allowedFields) {
               if (record[field] !== undefined) existing[field] = record[field];
             }
-            if (record.phone !== undefined) existing.phone = record.phone;
+            if (record.phone !== undefined) existing.phone = normalizeMobile(record.phone).value;
             if (examMarks !== undefined) {
               existing.examMarks = examMarks;
               existing.examMarksUpdatedBy = auth.sub;
@@ -168,6 +173,13 @@ export async function POST(req) {
               });
             }
             await existing.save();
+            await logAudit({
+              application: existing,
+              action: "IMPORT_UPDATE",
+              changes: diffFields(beforeSnap, existing, logFields),
+              auth,
+              note: "Batch import",
+            });
             updated++;
           } catch (err) {
             errors.push(`Row ${r}: ${err.message}`);
@@ -187,7 +199,7 @@ export async function POST(req) {
       }
 
       const allowedFields = APPLICATION_TYPE_FIELDS[resolvedType];
-      const doc = { type: resolvedType, phone: record.phone };
+      const doc = { type: resolvedType, phone: record.phone ? normalizeMobile(record.phone).value : record.phone };
       for (const field of allowedFields) {
         if (record[field]) doc[field] = record[field];
       }
@@ -210,7 +222,14 @@ export async function POST(req) {
             continue;
           }
         }
-        await Application.create(doc);
+        const made = await Application.create(doc);
+        await logAudit({
+          application: made,
+          action: "IMPORT_CREATE",
+          changes: createdChanges(made, ["appSl", ...allowedFields, "phone", "status", "examMarks"]),
+          auth,
+          note: "Batch import",
+        });
         created++;
       } catch (err) {
         errors.push(`Row ${r}: ${err.message}`);

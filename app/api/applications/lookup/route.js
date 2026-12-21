@@ -26,9 +26,11 @@ export async function GET(req) {
     }
 
     await dbConnect();
-    const application = await Application.findOne({
-      appSl: new RegExp(`^${escapeRegex(id)}$`, "i"),
-    }).lean();
+    const exact = new RegExp(`^${escapeRegex(id)}$`, "i");
+    // Tracking ID first, then Temporary ID
+    const application =
+      (await Application.findOne({ appSl: exact }).lean()) ||
+      (await Application.findOne({ tempId: exact }).lean());
 
     if (!application) {
       return NextResponse.json(

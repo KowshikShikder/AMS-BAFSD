@@ -43,6 +43,9 @@ export default function AdminLayout({ children }) {
             {user && ["super_admin", "admin_principal", "admin_office"].includes(user.role) && (
               <a href="/admin/seats">Seats</a>
             )}
+            {user && ["super_admin", "admin_principal", "admin_office", "admin_officer"].includes(user.role) && (
+              <a href="/admin/changes">Recent changes</a>
+            )}
             <a href="/track">Public Tracking</a>
             {user && (
               <>

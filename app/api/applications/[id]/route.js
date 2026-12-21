@@ -3,9 +3,11 @@ import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import ActivityLog from "@/models/ActivityLog";
 import { getAuthFromRequest } from "@/lib/auth";
-// import { STATUS, APPLICATION_TYPE_FIELDS, canChangeStatus, canViewAll } from "@/lib/constants";
-import { sendSMS, statusChangeMessage } from "@/lib/sms";
 import { STATUS, APPLICATION_TYPE_FIELDS, ROLES, canChangeStatus, canEditDetails, canViewAll } from "@/lib/constants";
+import { normalizeMobile } from "@/lib/textUtils";
+import { logAudit, diffFields } from "@/lib/audit";
+import { sendSMS, statusChangeMessage } from "@/lib/sms";
+
 // GET /api/applications/:id (PROTECTED)
 export async function GET(req, { params }) {
   try {
@@ -63,6 +65,16 @@ export async function PATCH(req, { params }) {
     });
     await application.save();
 
+    if (previousStatus !== status) {
+      await logAudit({
+        application,
+        action: "STATUS",
+        changes: [{ field: "status", from: previousStatus, to: status }],
+        auth,
+        note: note || undefined,
+      });
+    }
+
     await ActivityLog.create({
       user: auth.sub,
       userName: auth.name,
@@ -98,13 +110,12 @@ export async function PUT(req, { params }) {
       return NextResponse.json({ error: "You can edit only your own entries" }, { status: 403 });
     }
 
-
-    
     const allowed = [...(APPLICATION_TYPE_FIELDS[application.type] || []), "phone"];
     const changed = {};
     for (const f of allowed) {
       if (body[f] === undefined) continue;
-      const v = String(body[f]).trim();
+      let v = String(body[f]).trim();
+      if (f === "phone" && v) v = normalizeMobile(v).value; // 01XXXXXXXXX when valid
       if ((application[f] || "") !== v) {
         changed[f] = { from: application[f] || "", to: v };
         application[f] = v || undefined;
@@ -113,7 +124,26 @@ export async function PUT(req, { params }) {
     if (Object.keys(changed).length === 0) {
       return NextResponse.json({ application });
     }
+    // Temporary ID must stay unique
+    if (changed.tempId && changed.tempId.to) {
+      const clash = await Application.findOne({
+        tempId: changed.tempId.to,
+        _id: { $ne: application._id },
+      }).select("_id");
+      if (clash) {
+        return NextResponse.json(
+          { error: "This Temporary ID is already used by another application" },
+          { status: 409 }
+        );
+      }
+    }
     await application.save();
+    await logAudit({
+      application,
+      action: "EDIT",
+      changes: Object.entries(changed).map(([field, c]) => ({ field, from: c.from, to: c.to })),
+      auth,
+    });
     await ActivityLog.create({
       user: auth.sub,
       userName: auth.name,

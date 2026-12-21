@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import StatusBadge from "@/components/StatusBadge";
 import ApplicationDetailModal from "@/components/ApplicationDetailModal";
+import DuplicatesPanel from "@/components/DuplicatesPanel";
+import { highlightSegments } from "@/lib/search";
 import {
   APPLICATION_TYPES,
   APPLICATION_TYPE_LABELS,
@@ -18,6 +20,15 @@ import {
 
 const PAGE_SIZE = 20;
 
+// Wraps the matched part of a text in <mark> (only while a search is active)
+function Hl({ text, q }) {
+  const s = text == null || text === "" ? "—" : String(text);
+  if (!q || s === "—") return s;
+  return highlightSegments(s, q).map((seg, i) =>
+    seg.hit ? <mark key={i}>{seg.t}</mark> : <span key={i}>{seg.t}</span>
+  );
+}
+
 export default function DashboardPage() {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -30,7 +41,11 @@ export default function DashboardPage() {
   const [version, setVersion] = useState("");
   const [shift, setShift] = useState("");
   const [cls, setCls] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(""); // universal search (debounced value)
+  const [qInput, setQInput] = useState("");
+  const [serial, setSerial] = useState(""); // exact Tracking / Temporary ID (debounced value)
+  const [invalidPhone, setInvalidPhone] = useState(false);
+  const [showDups, setShowDups] = useState(false);
   const [marksView, setMarksView] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedApp, setSelectedApp] = useState(null);
@@ -49,22 +64,35 @@ export default function DashboardPage() {
       .then((data) => setUser(data.user));
   }, []);
 
-
-
-    const canEditDetails = user
-    ? ["super_admin", "admin_principal", "admin_office", "entry"].includes(user.role)
-    : false;
-
-
   const canChangeStatus = user
     ? ["super_admin", "admin_principal", "admin_office"].includes(user.role)
     : false;
+  const canEditDetails = user
+    ? ["super_admin", "admin_principal", "admin_office", "entry"].includes(user.role)
+    : false;
   const canManageData = user ? user.role === "super_admin" : false;
+
+  // Debounce typing so a large list is not queried on every keystroke
+  useEffect(() => {
+    const t = setTimeout(() => setQ(qInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
+  useEffect(() => {
+    const t = setTimeout(() => setSerial(lookupId.trim()), 300);
+    return () => clearTimeout(t);
+  }, [lookupId]);
+
+  // /admin/dashboard?open=<id>  (used by "Open existing record")
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (id) openDetail(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Reset to page 1 whenever a filter changes
   useEffect(() => {
     setPage(1);
-  }, [type, status, version, shift, cls, q, marksView]);
+  }, [type, status, version, shift, cls, q, serial, invalidPhone, marksView]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,6 +103,8 @@ export default function DashboardPage() {
     if (shift) params.set("shift", shift);
     if (cls) params.set("class", cls);
     if (q) params.set("q", q);
+    if (serial) params.set("serial", serial);
+    if (invalidPhone) params.set("invalidPhone", "1");
     if (marksView) {
       params.set("sort", "marks");
       params.set("order", "desc");
@@ -88,7 +118,7 @@ export default function DashboardPage() {
     setTotalPages(data.totalPages || 1);
     setStatusCounts(data.statusCounts || {});
     setLoading(false);
-  }, [type, status, version, shift, cls, q, marksView, page]);
+  }, [type, status, version, shift, cls, q, serial, invalidPhone, marksView, page]);
 
   useEffect(() => {
     load();
@@ -153,6 +183,7 @@ export default function DashboardPage() {
       setSelectedId(data.application._id);
       setSelectedApp(data.application);
       setLookupId("");
+      setSerial("");
     } catch (err) {
       setLookupError(err.message);
     } finally {
@@ -186,23 +217,38 @@ export default function DashboardPage() {
       </div>
 
       <form
-        onSubmit={handleLookup}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQ(qInput.trim());
+        }}
         className="card card--pad"
         style={{ display: "flex", gap: 10, alignItems: "flex-end", marginBottom: 20, flexWrap: "wrap" }}
       >
         <div className="field" style={{ flex: "1 1 260px", marginBottom: 0 }}>
-          <label htmlFor="lookupId">Find &amp; Update by Serial No</label>
+          <label htmlFor="universalSearch">Search everything</label>
           <input
-            id="lookupId"
-            value={lookupId}
-            onChange={(e) => setLookupId(e.target.value)}
-            placeholder="e.g. 270001"
-            style={{ fontFamily: "var(--font-mono)" }}
+            id="universalSearch"
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+            placeholder="Name, guardian, mobile, serial / temporary ID, class…"
+            autoComplete="off"
           />
         </div>
-        <button className="btn btn-primary" type="submit" disabled={lookupLoading}>
-          {lookupLoading ? "Searching…" : "Open"}
+        <button className="btn btn-primary" type="submit">
+          Search
         </button>
+        {qInput && (
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => {
+              setQInput("");
+              setQ("");
+            }}
+          >
+            Clear
+          </button>
+        )}
         {lookupError && (
           <span className="text-muted" style={{ color: "#991B1B", fontSize: 13 }}>
             {lookupError}
@@ -257,11 +303,20 @@ export default function DashboardPage() {
         </select>
 
         <input
-          placeholder="Search name, phone, serial…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ minWidth: 200 }}
+          placeholder="Serial / Temp ID (Enter = open)"
+          value={lookupId}
+          onChange={(e) => setLookupId(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleLookup(e);
+          }}
+          style={{ minWidth: 200, fontFamily: "var(--font-mono)" }}
+          disabled={lookupLoading}
         />
+
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5 }}>
+          <input type="checkbox" checked={invalidPhone} onChange={(e) => setInvalidPhone(e.target.checked)} />
+          Invalid mobile
+        </label>
 
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5 }}>
           <input type="checkbox" checked={marksView} onChange={(e) => setMarksView(e.target.checked)} />
@@ -269,6 +324,9 @@ export default function DashboardPage() {
         </label>
 
         <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn btn-ghost btn-sm" type="button" onClick={() => setShowDups((v) => !v)}>
+            Find all duplicates
+          </button>
           {canManageData && (
             <>
               <a
@@ -300,6 +358,8 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {showDups && <DuplicatesPanel onOpen={(id) => openDetail(id)} onClose={() => setShowDups(false)} />}
 
       {importResult && (
         <div className={`alert ${importResult.error ? "alert-error" : "alert-success"}`} style={{ marginBottom: 14 }}>
@@ -339,7 +399,7 @@ export default function DashboardPage() {
             <tbody>
               {items.map((it) => (
                 <tr key={it._id} onClick={() => openDetail(it._id)}>
-                  <td className="mono">{it.appSl}</td>
+                  <td className="mono"><Hl text={it.appSl} q={q} /></td>
                   <td>
                     {it.version ? (
                       <span className={`ver-chip ver-${VERSION_ABBREV[it.version] || ""}`}>
@@ -351,12 +411,20 @@ export default function DashboardPage() {
                   </td>
                   <td>{SHIFT_ABBREV[it.shift] || it.shift || "—"}</td>
                   <td>{APPLICATION_TYPE_LABELS[it.type]}</td>
-                  <td>{it.name || it.subject || "—"}</td>
+                  <td>
+                    <Hl text={it.name || it.subject} q={q} />
+                    {(it.phone || it.guardianName) && (
+                      <div className="text-muted" style={{ fontSize: 12 }}>
+                        {it.guardianName ? <><Hl text={it.guardianName} q={q} /> · </> : null}
+                        {it.phone ? <Hl text={it.phone} q={q} /> : null}
+                        {it.phoneBad && <span className="tag-warn">Check mobile</span>}
+                      </div>
+                    )}
+                  </td>
                   <td>{it.class || "—"}</td>
                   <td>{it.category || "—"}</td>
                   <td>{it.reference || "—"}</td>
                   <td>{it.through || "—"}</td>
-                  {/* <td>{it.reference || "—"}</td>-এর নিচে <td>{it.through || "—"}</td> */}
                   {marksView && (
                     <td className="mono">{it.examMarks ?? "—"}</td>
                   )}
@@ -415,7 +483,7 @@ export default function DashboardPage() {
         <ApplicationDetailModal
           application={selectedApp}
           canEdit={canChangeStatus}
-                    canEditDetails={canEditDetails}
+          canEditDetails={canEditDetails}
           onClose={closeDetail}
           onUpdated={handleUpdated}
         />

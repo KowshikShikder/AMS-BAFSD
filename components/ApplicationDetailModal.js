@@ -5,6 +5,8 @@ import StatusBadge from "./StatusBadge";
 import DocumentUpload from "./DocumentUpload";
 import SeatCapacityBox from "./SeatCapacityBox";
 import EditApplicationForm from "./EditApplicationForm";
+import HistoryPanel from "./HistoryPanel";
+import { normalizeMobile } from "@/lib/textUtils";
 import {
   APPLICATION_TYPE_LABELS,
   APPLICATION_TYPE_FIELDS,
@@ -28,7 +30,6 @@ const FIELD_LABELS = {
   remarks: "Remarks",
   reference: "Reference",
   through: "From / Through",
-  tempId: "Temporary ID",
 };
 
 // Top tiles (most important, always visible when the type has them)
@@ -48,7 +49,6 @@ const DETAIL_ROWS = [
   { key: "reqShift" },
   { key: "subject" },
   { key: "requirement" },
-  { key: "tempId" },
 ];
 
 // Excel sometimes drops the leading 0 of a mobile number (1623038224)
@@ -74,6 +74,7 @@ export default function ApplicationDetailModal({ application, canEdit, canEditDe
   const [documents, setDocuments] = useState(application.documents || []);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [marks, setMarks] = useState(
     application.examMarks === null || application.examMarks === undefined
       ? ""
@@ -153,6 +154,13 @@ export default function ApplicationDetailModal({ application, canEdit, canEditDe
           </div>
           <div className="dm-head-side">
             <StatusBadge status={application.status} />
+            {(() => {
+              const m = normalizeMobile(application.phone);
+              return !m.empty && !m.valid ? <span className="tag-warn">Check mobile</span> : null;
+            })()}
+            <button className="btn btn-ghost btn-sm" onClick={() => setShowHistory((v) => !v)}>
+              History
+            </button>
             {canEditDetails && !editing && (
               <button className="btn btn-accent btn-sm" onClick={() => setEditing(true)}>
                 ✎ Edit Details
@@ -174,6 +182,10 @@ export default function ApplicationDetailModal({ application, canEdit, canEditDe
             <strong>{marksText}</strong>
           </div>
         </div>
+
+        {showHistory && (
+          <HistoryPanel applicationId={application._id} onClose={() => setShowHistory(false)} />
+        )}
 
         {/* 3. Details (or the edit form) */}
         {editing ? (

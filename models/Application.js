@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { getNextSequence } from "./Counter";
 import { APPLICATION_TYPES, STATUS } from "@/lib/constants";
+import { normalizeText, normalizeMobile } from "@/lib/textUtils";
 
 // ---------------------------------------------------------------------------
 // Single serial number — used everywhere (list, PDF, SMS) AND as the public
@@ -58,11 +59,18 @@ const ApplicationSchema = new mongoose.Schema(
     category: { type: String, trim: true },
     remarks: { type: String, trim: true },
     reference: { type: String, trim: true },
-    tempId: { type: String, trim: true, index: true },
     through: { type: String, trim: true }, // From / Through
+    tempId: { type: String, trim: true, index: true }, // pre-registration ID
 
     // Applicant contact (used for public tracking + SMS notifications)
     phone: { type: String, trim: true },
+
+    // Derived, pre-computed search keys (refreshed on every save; old records
+    // simply get them the next time they are saved — nothing is migrated/dropped)
+    nameKey: String, // normalised name
+    guardianKey: String, // normalised guardian name
+    phoneKey: { type: String, index: true }, // last 10 digits of the mobile
+    phoneInvalid: { type: Boolean, index: true }, // true when not a valid BD mobile
 
     status: {
       type: String,
@@ -100,6 +108,12 @@ async function nextFreeSerial() {
 
 ApplicationSchema.pre("validate", async function assignIdentifiers(next) {
   try {
+    this.nameKey = normalizeText(this.name);
+    this.guardianKey = normalizeText(this.guardianName);
+    const mobile = normalizeMobile(this.phone);
+    this.phoneKey = mobile.key;
+    this.phoneInvalid = !mobile.valid;
+
     if (this.isNew) {
       if (!this.appSl) {
         this.appSl = await nextFreeSerial();

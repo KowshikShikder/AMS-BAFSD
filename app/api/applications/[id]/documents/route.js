@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Application from "@/models/Application";
 import { getAuthFromRequest } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import {
   DOCUMENT_TYPES,
   MAX_DOCUMENT_SIZE_BYTES,
@@ -58,6 +59,12 @@ export async function POST(req, { params }) {
       uploadedByName: auth.name,
     });
     await application.save();
+    await logAudit({
+      application,
+      action: "DOCUMENT",
+      changes: [{ field: "documents", from: "", to: `Added ${type}: ${fileName || "document"}` }],
+      auth,
+    });
 
     return NextResponse.json(
       { documents: application.documents.map(stripInlineData) },
