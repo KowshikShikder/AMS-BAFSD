@@ -43,6 +43,10 @@ const COLUMN_MAP = {
   through: "through",
   fromthrough: "through",
   phone: "phone",
+  mobile: "phone",
+  mobilenumber: "phone",
+  tempid: "tempId",
+  temporaryid: "tempId",
   status: "status",
   exammarks: "examMarks",
   marks: "examMarks",
@@ -149,12 +153,20 @@ export async function POST(req) {
 
         if (existing) {
           try {
-            const logFields = [...(APPLICATION_TYPE_FIELDS[existing.type] || []), "phone", "examMarks", "status"];
+            const logFields = [...new Set([...(APPLICATION_TYPE_FIELDS[existing.type] || []), "tempId", "phone", "examMarks", "status"])];
             const beforeSnap = {};
             logFields.forEach((f) => (beforeSnap[f] = existing[f]));
             const allowedFields = APPLICATION_TYPE_FIELDS[existing.type] || [];
             for (const field of allowedFields) {
               if (record[field] !== undefined) existing[field] = record[field];
+            }
+            if (record.tempId !== undefined && record.tempId !== (existing.tempId || "")) {
+              const clash = await Application.findOne({ tempId: record.tempId, _id: { $ne: existing._id } }).select("appSl").lean();
+              if (clash) {
+                errors.push(`Row ${r}: Temporary ID "${record.tempId}" already used by Serial ${clash.appSl}`);
+                continue;
+              }
+              existing.tempId = record.tempId;
             }
             if (record.phone !== undefined) existing.phone = normalizeMobile(record.phone).value;
             if (examMarks !== undefined) {
@@ -203,6 +215,7 @@ export async function POST(req) {
       for (const field of allowedFields) {
         if (record[field]) doc[field] = record[field];
       }
+      if (record.tempId) doc.tempId = record.tempId;
       if (record.appSl) doc.appSl = record.appSl;
       if (resolvedStatus) doc.status = resolvedStatus;
       if (examMarks !== undefined) doc.examMarks = examMarks;
@@ -215,6 +228,10 @@ export async function POST(req) {
       }
 
       try {
+        if (doc.tempId && (await Application.findOne({ tempId: doc.tempId }).select("_id").lean())) {
+          errors.push(`Row ${r}: Temporary ID "${doc.tempId}" already exists`);
+          continue;
+        }
         if (doc.appSl) {
           const clash = await Application.findOne({ appSl: doc.appSl }).lean();
           if (clash) {
@@ -226,7 +243,7 @@ export async function POST(req) {
         await logAudit({
           application: made,
           action: "IMPORT_CREATE",
-          changes: createdChanges(made, ["appSl", ...allowedFields, "phone", "status", "examMarks"]),
+          changes: createdChanges(made, ["appSl", ...new Set([...allowedFields, "tempId"]), "phone", "status", "examMarks"]),
           auth,
           note: "Batch import",
         });

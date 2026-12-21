@@ -53,7 +53,8 @@ export async function GET(req) {
       { header: "Remarks", key: "remarks", width: 24 },
       { header: "Reference", key: "reference", width: 18 },
       { header: "From / Through", key: "through", width: 18 },
-      { header: "Phone", key: "phone", width: 15 },
+      { header: "Temporary ID", key: "tempId", width: 14 },
+      { header: "Mobile", key: "phone", width: 15 },
       { header: "Status", key: "status", width: 16, list: Object.values(STATUS_LABELS) },
       { header: "Exam Marks", key: "examMarks", width: 12 },
     ];
@@ -95,6 +96,10 @@ export async function GET(req) {
       "  click the cell and choose from the list to avoid spelling/case mismatches.",
       "- Name is required for Admission / Shift Change / Version Change rows.",
       "- Status defaults to \"Applied\" for new rows if left blank.",
+      "- Temporary ID: fill it to SET or CHANGE the Temporary ID of that application (must be unique; blank = unchanged).",
+      "  Tip: to add Temporary IDs to existing records, fill only Serial No + Temporary ID and leave every other column blank.",
+      "- Mobile: 01XXXXXXXXX (013-019). +880 / 880 / Bangla digits are converted automatically; an invalid number is still saved but flagged \"Check mobile\".",
+      "- Every imported change is written to the Recent changes history.",
     ].forEach((line, i) => {
       notes.getCell(`A${i + 1}`).value = line;
       if (i === 0) notes.getCell(`A${i + 1}`).font = { bold: true, size: 13 };
