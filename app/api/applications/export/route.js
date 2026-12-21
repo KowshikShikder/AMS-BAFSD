@@ -27,65 +27,75 @@ export async function GET(req) {
     if (type) filter.type = type;
     if (status) filter.status = status;
 
-    const items = await Application.find(filter).sort({ createdAt: -1 }).lean();
+    const items = await Application.find(filter).sort({ createdAt: 1 }).lean();
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Applications");
 
+    // Column order follows the college's Application Register sheet.
+    // "Marks" and "Comments" are blank manual columns of that register.
     sheet.columns = [
-      { header: "Serial No", key: "appSl", width: 14 },
-      { header: "Type", key: "type", width: 16 },
-      { header: "Name", key: "name", width: 20 },
-      { header: "Mobile", key: "phone", width: 16 },
-      { header: "Guardian Name", key: "guardianName", width: 20 },
-      { header: "Class", key: "class", width: 10 },
-      { header: "Group", key: "group", width: 14 },
-      { header: "Version", key: "version", width: 12 },
-      { header: "Shift", key: "shift", width: 12 },
-      { header: "Student ID", key: "studentId", width: 14 },
-      { header: "Req. Shift", key: "reqShift", width: 12 },
-      { header: "Req. Version", key: "reqVersion", width: 14 },
+      { header: "SL", key: "sl", width: 6 },
+      { header: "Type", key: "type", width: 14 },
+      { header: "Version", key: "version", width: 10 },
+      { header: "Shift", key: "shift", width: 10 },
+      { header: "Class", key: "class", width: 8 },
+      { header: "Category", key: "category", width: 10 },
+      { header: "Name", key: "name", width: 24 },
+      { header: "Remarks", key: "remarks", width: 22 },
+      { header: "Mobile", key: "phone", width: 15 },
+      { header: "From/Through", key: "through", width: 16 },
+      { header: "Marks", key: "marksBlank", width: 8 },
+      { header: "Reference", key: "reference", width: 22 },
+      { header: "Comments", key: "comments", width: 16 },
+      { header: "App Sl", key: "appSl", width: 12 },
+      { header: "Guardian Name", key: "guardianName", width: 24 },
+      { header: "Group", key: "group", width: 12 },
+      { header: "Student ID", key: "studentId", width: 12 },
+      { header: "Req. Shift", key: "reqShift", width: 11 },
+      { header: "Req. Version", key: "reqVersion", width: 12 },
       { header: "Subject", key: "subject", width: 16 },
       { header: "Requirement", key: "requirement", width: 20 },
-      { header: "Category", key: "category", width: 14 },
-      { header: "Remarks", key: "remarks", width: 24 },
-      { header: "Reference", key: "reference", width: 18 },
-      { header: "From / Through", key: "through", width: 18 },
-      { header: "Temporary ID", key: "tempId", width: 14 },
-      { header: "Status", key: "status", width: 14 },
-      { header: "Exam Marks", key: "examMarks", width: 12 },
-      { header: "Submitted At", key: "createdAt", width: 20 },
+      { header: "Status", key: "status", width: 12 },
+      { header: "Exam Marks", key: "examMarks", width: 11 },
+      { header: "Temp ID", key: "tempId", width: 12 },
+      { header: "Submitted At", key: "createdAt", width: 22 },
     ];
     sheet.getRow(1).font = { bold: true };
 
-    items.forEach((it) => {
+    items.forEach((it, idx) => {
       sheet.addRow({
-        appSl: it.appSl,
+        sl: idx + 1,
         type: APPLICATION_TYPE_LABELS[it.type] || it.type,
-        name: it.name || "",
-        phone: it.phone || "",
-        guardianName: it.guardianName || "",
-        class: it.class || "",
-        group: it.group || "",
         version: it.version || "",
         shift: it.shift || "",
+        class: it.class || "",
+        category: it.category || "",
+        name: it.name || "",
+        remarks: it.remarks || "",
+        phone: it.phone || "",
+        through: it.through || "",
+        marksBlank: "",
+        reference: it.reference || "",
+        comments: "",
+        appSl: it.appSl,
+        guardianName: it.guardianName || "",
+        group: it.group || "",
         studentId: it.studentId || "",
         reqShift: it.reqShift || "",
         reqVersion: it.reqVersion || "",
         subject: it.subject || "",
         requirement: it.requirement || "",
-        category: it.category || "",
-        remarks: it.remarks || "",
-        reference: it.reference || "",
-        through: it.through || "",
-        tempId: it.tempId || "",
         status: STATUS_LABELS[it.status] || it.status,
         examMarks: it.examMarks ?? "",
-        createdAt: new Date(it.createdAt).toLocaleString(),
+        tempId: it.tempId || "",
+        createdAt: new Date(it.createdAt).toLocaleString("en-US", { timeZone: "Asia/Dhaka" }),
       });
     });
 
     sheet.getColumn("phone").numFmt = "@"; // keep leading zero
+    sheet.getColumn("appSl").numFmt = "@";
+    sheet.getColumn("tempId").numFmt = "@";
 
     const buffer = await workbook.xlsx.writeBuffer();
 
