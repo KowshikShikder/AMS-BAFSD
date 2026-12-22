@@ -6,6 +6,7 @@ import { getAuthFromRequest } from "@/lib/auth";
 import { STATUS, APPLICATION_TYPE_FIELDS, ROLES, canChangeStatus, canEditDetails, canViewAll } from "@/lib/constants";
 import { normalizeMobile } from "@/lib/textUtils";
 import { logAudit, diffFields } from "@/lib/audit";
+import { notifyOwner } from "@/lib/notify";
 import { sendSMS, statusChangeMessage } from "@/lib/sms";
 
 // GET /api/applications/:id (PROTECTED)
@@ -83,6 +84,19 @@ export async function PATCH(req, { params }) {
       appSl: application.appSl,
       meta: { from: previousStatus, to: status, note: note || "" },
     });
+
+    // Tell the owner (Super Admin) whenever the Principal changes a status
+    if (auth.role === ROLES.ADMIN_PRINCIPAL && previousStatus !== status) {
+      await notifyOwner({
+        type: "STATUS",
+        application,
+        byName: auth.name,
+        byId: auth.sub,
+        from: previousStatus,
+        to: status,
+        text: note || "",
+      });
+    }
 
     // Fire-and-forget SMS notification (does not block the response on failure)
     sendSMS(application.phone, statusChangeMessage(application)).catch(() => {});

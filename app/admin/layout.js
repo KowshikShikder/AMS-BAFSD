@@ -8,6 +8,7 @@ export default function AdminLayout({ children }) {
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [checked, setChecked] = useState(false);
+  const [unread, setUnread] = useState(0);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -17,6 +18,19 @@ export default function AdminLayout({ children }) {
         setChecked(true);
       });
   }, []);
+
+  // Owner (Super Admin) bell: refresh the unread count every 30 s
+  useEffect(() => {
+    if (!user || user.role !== "super_admin") return;
+    const tick = () =>
+      fetch("/api/notifications?countOnly=1")
+        .then((r) => r.json())
+        .then((d) => setUnread(d.unread || 0))
+        .catch(() => {});
+    tick();
+    const t = setInterval(tick, 30000);
+    return () => clearInterval(t);
+  }, [user]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -38,6 +52,14 @@ export default function AdminLayout({ children }) {
             </div>
           </div>
           <nav className="nav-links" style={{ alignItems: "center" }}>
+            {user && ["admin_principal", "super_admin"].includes(user.role) && (
+              <a href="/admin/principal">Principal View</a>
+            )}
+            {user && user.role === "super_admin" && (
+              <a href="/admin/notifications">
+                🔔{unread > 0 && <span className="bell-badge">{unread}</span>}
+              </a>
+            )}
             <a href="/admin/dashboard">Applications</a>
             <a href="/admin/entry">New Entry</a>
             {user && ["super_admin", "admin_principal", "admin_office"].includes(user.role) && (

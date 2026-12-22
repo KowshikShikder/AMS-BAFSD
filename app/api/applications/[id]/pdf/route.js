@@ -20,7 +20,11 @@ export async function GET(req, { params }) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const pdfBuffer = await generateApplicationPDF(application);
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const proto = req.headers.get("x-forwarded-proto") || (host?.startsWith("localhost") ? "http" : "https");
+    const pdfBuffer = await generateApplicationPDF(application, {
+      baseUrl: process.env.NEXT_PUBLIC_APP_URL || (host ? `${proto}://${host}` : ""),
+    });
 
     return new NextResponse(pdfBuffer, {
       status: 200,

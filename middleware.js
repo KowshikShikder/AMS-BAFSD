@@ -26,7 +26,8 @@ export async function middleware(req) {
     (pathname.startsWith("/api/applications") &&
       !(pathname === "/api/applications" && req.method === "POST")) || // public create stays open
     pathname.startsWith("/api/seats") ||
-    pathname.startsWith("/api/audit");
+    pathname.startsWith("/api/audit") ||
+    pathname.startsWith("/api/notifications");
 
   const isTrackApi = pathname.startsWith("/api/track");
   const isAuthApi = pathname.startsWith("/api/auth");
@@ -63,5 +64,5 @@ export async function middleware(req) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/api/applications/:path*", "/api/seats/:path*", "/api/audit/:path*"],
+  matcher: ["/admin/:path*", "/api/applications/:path*", "/api/seats/:path*", "/api/audit/:path*", "/api/notifications/:path*"],
 };

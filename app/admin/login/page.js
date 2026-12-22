@@ -24,7 +24,10 @@ function LoginForm() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
-      router.push(searchParams.get("next") || "/admin/dashboard");
+      router.push(
+        searchParams.get("next") ||
+          (data.user?.role === "admin_principal" ? "/admin/principal" : "/admin/dashboard")
+      );
       router.refresh();
     } catch (err) {
       setError(err.message);
